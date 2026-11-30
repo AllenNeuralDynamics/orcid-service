@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi_cache import FastAPICache
 from fastapi_cache.backends.inmemory import InMemoryBackend
 from fastapi_cache.backends.redis import RedisBackend
+from httpx import AsyncClient
 from redis.asyncio import from_url
 from redis.asyncio.retry import Retry
 from redis.backoff import ExponentialBackoff
@@ -36,6 +37,14 @@ registry.
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     """Init cache and add to lifespan of app"""
+    # Shared by all lookups so they reuse connections to ORCID instead of
+    # opening new ones for every lookup, e.g., when the metadata service
+    # looks up everyone on a project at once.
+    app.state.orcid_client = AsyncClient(
+        base_url=settings.api_host.unicode_string(),
+        headers={"Accept": "application/json"},
+        timeout=settings.request_timeout,
+    )
     if settings.redis_url is not None:
         # Time out instead of hanging if Redis is unreachable, and replace
         # dead connections (e.g., after a Redis restart) instead of failing
@@ -51,6 +60,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     else:
         FastAPICache.init(InMemoryBackend(), prefix="fastapi-cache")
     yield
+    await app.state.orcid_client.aclose()
 
 
 # noinspection PyTypeChecker

@@ -38,7 +38,7 @@ class TestSettings(unittest.TestCase):
         settings = Settings()
         self.assertEqual("https://pub.orcid.org/", str(settings.api_host))
         self.assertEqual("https://orcid.org/", str(settings.summary_host))
-        self.assertEqual(30.0, settings.request_timeout)
+        self.assertEqual(8.0, settings.request_timeout)
 
 
 if __name__ == "__main__":

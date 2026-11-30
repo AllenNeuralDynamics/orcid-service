@@ -39,10 +39,7 @@ def client_with_redis() -> Generator[TestClient, Any, None]:
         update={"redis_url": RedisDsn("redis://example.com:1234")}, deep=True
     )
     with (
-        patch(
-            "orcid_service_server.main.settings",
-            return_value=settings_with_redis,
-        ),
+        patch("orcid_service_server.main.settings", settings_with_redis),
         patch("orcid_service_server.main.from_url", return_value=None),
         patch("orcid_service_server.main.RedisBackend", return_value=None),
     ):

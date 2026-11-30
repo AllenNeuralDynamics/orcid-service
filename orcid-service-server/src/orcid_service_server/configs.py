@@ -27,9 +27,12 @@ class Settings(ParameterStoreAppBaseSettings):
         ),
     )
     request_timeout: float = Field(
-        default=30.0,
+        default=8.0,
         title="Request Timeout",
-        description="Seconds to wait on a request to ORCID.",
+        description=(
+            "Seconds to wait on a request to ORCID. The metadata service "
+            "waits up to 10 seconds for a lookup, so give up before then."
+        ),
     )
     redis_url: Optional[RedisDsn] = Field(default=None)
 

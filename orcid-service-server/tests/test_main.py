@@ -1,6 +1,7 @@
 """Module to test main app"""
 
 import pytest
+from httpx import Timeout
 from redis.asyncio.retry import Retry
 from redis.exceptions import ConnectionError, TimeoutError
 from starlette.testclient import TestClient
@@ -8,6 +9,19 @@ from starlette.testclient import TestClient
 
 class TestMain:
     """Tests app endpoints"""
+
+    def test_app_shares_orcid_client(self):
+        """Tests the shared ORCID client is created with the API host and
+        the request timeout, and closed on shutdown."""
+        from orcid_service_server.main import app
+
+        with TestClient(app):
+            orcid_client = app.state.orcid_client
+            assert "http://example.com/pub/" == str(orcid_client.base_url)
+            assert "application/json" == orcid_client.headers["Accept"]
+            assert Timeout(8.0) == orcid_client.timeout
+            assert not orcid_client.is_closed
+        assert orcid_client.is_closed
 
     def test_get_healthcheck(self, client: TestClient):
         """Tests healthcheck"""
