@@ -4,11 +4,10 @@ import logging
 import unicodedata
 from typing import List, Optional
 
-from fastapi import APIRouter, HTTPException, Path, status
+from fastapi import APIRouter, HTTPException, Path, Request, status
 from fastapi_cache.decorator import cache
 from httpx import AsyncClient
 
-from orcid_service_server.configs import settings
 from orcid_service_server.handler import ALLEN_DOMAIN, SessionHandler
 from orcid_service_server.models import ExpandedResult, HealthCheck, OrcidId
 
@@ -73,36 +72,42 @@ async def match_by_email_domain(
     return matches
 
 
-async def resolve_orcid_id(name: str) -> Optional[str]:
+async def resolve_orcid_id(name: str, session: AsyncClient) -> Optional[str]:
     """
     Resolve a name to an ORCID iD, or None when the match is not
     definitive.
+
+    Parameters
+    ----------
+    name : str
+    session : AsyncClient
+      The client shared by all lookups, created in the app lifespan.
+
+    Returns
+    -------
+    Optional[str]
+
     """
     wanted = name_tokens(name)
-    async with AsyncClient(
-        base_url=settings.api_host.unicode_string(),
-        headers={"Accept": "application/json"},
-        timeout=settings.request_timeout,
-    ) as session:
-        handler = SessionHandler(session=session)
+    handler = SessionHandler(session=session)
 
-        matches = [
-            result.orcid_id
-            for result in await handler.search_by_name(name, allen_only=True)
-            if name_matches(result, wanted)
-        ]
+    matches = [
+        result.orcid_id
+        for result in await handler.search_by_name(name, allen_only=True)
+        if name_matches(result, wanted)
+    ]
+    if len(matches) == 1:
+        return matches[0]
+
+    results = [
+        result
+        for result in await handler.search_by_name(name)
+        if name_matches(result, wanted)
+    ]
+    if 0 < len(results) <= MAX_DOMAIN_CHECKS:
+        matches = await match_by_email_domain(handler, results)
         if len(matches) == 1:
             return matches[0]
-
-        results = [
-            result
-            for result in await handler.search_by_name(name)
-            if name_matches(result, wanted)
-        ]
-        if 0 < len(results) <= MAX_DOMAIN_CHECKS:
-            matches = await match_by_email_domain(handler, results)
-            if len(matches) == 1:
-                return matches[0]
 
     if results:
         logging.warning(
@@ -134,6 +139,7 @@ async def get_health() -> HealthCheck:
 @router.get("/orcid/{name}", response_model=OrcidId, operation_id="get_orcid")
 @cache(expire=CACHE_SECONDS)
 async def get_orcid(
+    request: Request,
     name: str = Path(
         ...,
         description="A researcher's given and family name.",
@@ -169,7 +175,9 @@ async def get_orcid(
             status_code=400,
             detail="Name must have given name(s) and a family name",
         )
-    orcid_id = await resolve_orcid_id(name=" ".join(name_parts))
+    orcid_id = await resolve_orcid_id(
+        name=" ".join(name_parts), session=request.app.state.orcid_client
+    )
     if orcid_id is None:
         raise HTTPException(status_code=404, detail="Not found")
     return OrcidId(orcid=orcid_id)
